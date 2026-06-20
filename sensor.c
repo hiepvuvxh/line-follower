@@ -28,6 +28,12 @@
 /* So lan phat hien lien tuc de xac nhan vach dich (debounce) */
 #define FINISH_DEBOUNCE   3U
 
+/* So lan phat hien lien tuc de xac nhan nga ba (debounce) */
+#define JUNCTION_DEBOUNCE  2U
+
+/* Hysteresis cho Sensor_OnLine: on threshold cao, off threshold thap de tranh nhap nhay */
+#define LINE_HYSTERESIS   30U
+
 
 /* ========================================================================= 
  * BIEN TOAN CUC - QUAN LY TRANG THAI
@@ -44,6 +50,9 @@ typedef enum {
 static SensorState_t g_sensor_state = STATE_NORMAL;
 static int16_t g_last_position = 0;           /* Vi tri line lan cuoi */
 static uint8_t g_finish_counter = 0;          /* Dem so lan phat hien vach dich */
+static uint8_t g_junction_cnt_left = 0;       /* Dem so lan phat hien re trai */
+static uint8_t g_junction_cnt_right = 0;      /* Dem so lan phat hien re phai */
+static uint8_t g_on_line_state = 0;           /* Trang thai hien tai co hysteresis */
 static uint16_t g_raw_filt[SENSOR_COUNT];
 static uint8_t g_filter_ready = 0;
 
@@ -69,7 +78,10 @@ static uint16_t adc_read_channel(uint8_t ch) {
 
 void Sensor_Init(void) {
     ADMUX  = (1 << REFS0);  /* AVCC reference */
-    ADCSRA = (1 << ADEN) | (1 << ADPS2) | (1 << ADPS1); /* prescaler 64: ~250 kHz */
+    ADCSRA = (1 << ADEN) | (1 << ADPS2) | (1 << ADPS1) | (1 << ADPS0); /* prescaler 128: ~125 kHz */
+    
+    /* Dieu chinh comment dau file cho dung */
+    /* ADC clock = 16MHz / 128 = 125kHz (trong spec 50-200kHz) */
     
     /* Dummy ADC read: cho mach analog on dinh (datasheet ATmega32) */
     ADCSRA |= (1 << ADSC);
@@ -187,15 +199,36 @@ int16_t Sensor_GetPosition(uint16_t *cal, uint8_t is_dark_line) {
  * PHAT HIEN LINE (dung nguong tu bien g_line_threshold)
  * ========================================================================= */
 
-/* Kiem tra co sensor nao dang tren line khong */
+/* Kiem tra co sensor nao dang tren line khong
+ * Co hysteresis de tranh nhap nhay khi o gan nguong:
+ *   - Neu dang ON: can giam xuong duoi (g_line_threshold - LINE_HYSTERESIS) -> OFF
+ *   - Neu dang OFF: can len tren g_line_threshold -> ON */
 uint8_t Sensor_OnLine(uint16_t *cal, uint8_t is_dark_line) {
     uint8_t i;
+    uint8_t any_above_on = 0;
+    uint8_t any_above_off = 0;
+    uint16_t on_thresh = g_line_threshold;
+    uint16_t off_thresh = (g_line_threshold > LINE_HYSTERESIS)
+                          ? (g_line_threshold - LINE_HYSTERESIS) : 0;
+
     for (i = 0; i < SENSOR_COUNT; i++) {
-        if (sensor_val(cal[i], is_dark_line) > g_line_threshold) {
-            return 1;
+        uint16_t v = sensor_val(cal[i], is_dark_line);
+        if (v > on_thresh)  any_above_on = 1;
+        if (v > off_thresh) any_above_off = 1;
+    }
+
+    if (g_on_line_state) {
+        /* Dang ON: chi OFF khi TAT CA sensor < off_thresh */
+        if (!any_above_off) {
+            g_on_line_state = 0;
+        }
+    } else {
+        /* Dang OFF: chi ON khi CO IT NHAT 1 sensor > on_thresh */
+        if (any_above_on) {
+            g_on_line_state = 1;
         }
     }
-    return 0;
+    return g_on_line_state;
 }
 
 /* ========================================================================= 
@@ -222,27 +255,40 @@ uint8_t Sensor_DetectJunction(uint16_t *cal, uint8_t is_dark_line) {
     left_branch  = (uint8_t)(vL2 > g_junc_outer && vL1 > g_junc_inner);
     right_branch = (uint8_t)(vR2 > g_junc_outer && vR1 > g_junc_inner);
     
-    /* Phat hien nga tu (cross): ca 2 ben deu co line */
+    /* Debounce cho junction: chi xac nhan khi phat hien lien tuc JUNCTION_DEBOUNCE lan */
     if (left_branch && right_branch) {
-        g_sensor_state = STATE_JUNCTION;
-        return JUNCTION_CROSS;
-    }
-    
-    /* Phat hien re trai: chi ben trai co line */
-    if (left_branch && !right_branch) {
-        g_sensor_state = STATE_JUNCTION;
-        return JUNCTION_LEFT;
-    }
-    
-    /* Phat hien re phai: chi ben phai co line */
-    if (right_branch && !left_branch) {
-        g_sensor_state = STATE_JUNCTION;
-        return JUNCTION_RIGHT;
-    }
-    
-    /* Khong phai nga ba */
-    if (g_sensor_state == STATE_JUNCTION) {
-        g_sensor_state = STATE_NORMAL;
+        g_junction_cnt_left++;
+        g_junction_cnt_right++;
+        if (g_junction_cnt_left >= JUNCTION_DEBOUNCE &&
+            g_junction_cnt_right >= JUNCTION_DEBOUNCE) {
+            g_junction_cnt_left = 0;
+            g_junction_cnt_right = 0;
+            g_sensor_state = STATE_JUNCTION;
+            return JUNCTION_CROSS;
+        }
+    } else if (left_branch && !right_branch) {
+        g_junction_cnt_left++;
+        g_junction_cnt_right = 0;
+        if (g_junction_cnt_left >= JUNCTION_DEBOUNCE) {
+            g_junction_cnt_left = 0;
+            g_sensor_state = STATE_JUNCTION;
+            return JUNCTION_LEFT;
+        }
+    } else if (right_branch && !left_branch) {
+        g_junction_cnt_right++;
+        g_junction_cnt_left = 0;
+        if (g_junction_cnt_right >= JUNCTION_DEBOUNCE) {
+            g_junction_cnt_right = 0;
+            g_sensor_state = STATE_JUNCTION;
+            return JUNCTION_RIGHT;
+        }
+    } else {
+        /* Khong phat hien nhanh nao: reset counter */
+        g_junction_cnt_left = 0;
+        g_junction_cnt_right = 0;
+        if (g_sensor_state == STATE_JUNCTION) {
+            g_sensor_state = STATE_NORMAL;
+        }
     }
     return JUNCTION_NONE;
 }

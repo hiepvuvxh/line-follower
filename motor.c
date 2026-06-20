@@ -16,9 +16,14 @@ static int16_t g_right_target = 0;
 static int16_t g_left_actual = 0;
 static int16_t g_right_actual = 0;
 
-/* Map tuyen tinh dead zone cho PID output -> PWM thuc te
+/* Map dead zone cho PID output -> PWM thuc te
  * Dau vao: speed (-255..255)
- * Dau ra:  PWM da bu dead zone, cung huong */
+ * Dau ra:  PWM da bu dead zone, cung huong
+ *
+ * Nguyen tac: Neu |speed| <= dead_zone, output = dead_zone (toi thieu de quay).
+ *             Neu |speed| >  dead_zone, output = speed (tuyen tinh, khong meo).
+ *             speed = 0 -> output = 0 (stop).
+ * Khong dung cong thuc cu (abs*(255-dead)/255 + dead) vi gay step nhay 0->dead. */
 static int16_t motor_map(int16_t speed) {
     int16_t abs_val;
     int16_t pwm;
@@ -30,9 +35,13 @@ static int16_t motor_map(int16_t speed) {
         abs_val = -speed;
     }
 
-    /* Map tuyen tinh: pwm = DEAD + (255 - DEAD) * abs / 255 */
-    pwm = (int16_t)((int32_t)abs_val * (255 - (int16_t)g_dead_zone) / 255);
-    pwm += (int16_t)g_dead_zone;
+    /* Neu abs_val trong vung dead zone, output = dead_zone (toi thieu de quay) */
+    if (abs_val <= (int16_t)g_dead_zone) {
+        pwm = (int16_t)g_dead_zone;
+    } else {
+        /* Ngoai vung dead zone: tuyen tinh, khong bien doi */
+        pwm = abs_val;
+    }
 
     /* Tra ve cung huong */
     if (speed > 0) {
@@ -72,7 +81,8 @@ static void motor_apply_left(int16_t speed) {
         MOTOR_LEFT_PORT |=  (1 << MOTOR_LEFT_IN2);
         pwm = (uint8_t)(-speed);
     } else {
-        MOTOR_LEFT_PORT &= ~((1 << MOTOR_LEFT_IN1) | (1 << MOTOR_LEFT_IN2));
+        /* BRAKE: IN1=IN2=1 thay vi coast (IN1=IN2=0) de dung xe nhanh hon */
+        MOTOR_LEFT_PORT |= (1 << MOTOR_LEFT_IN1) | (1 << MOTOR_LEFT_IN2);
         pwm = 0;
     }
     OCR0 = pwm;
@@ -92,7 +102,8 @@ static void motor_apply_right(int16_t speed) {
         MOTOR_RIGHT_PORT |=  (1 << MOTOR_RIGHT_IN4);
         pwm = (uint8_t)(-speed);
     } else {
-        MOTOR_RIGHT_PORT &= ~((1 << MOTOR_RIGHT_IN3) | (1 << MOTOR_RIGHT_IN4));
+        /* BRAKE: IN3=IN4=1 thay vi coast (IN3=IN4=0) de dung xe nhanh hon */
+        MOTOR_RIGHT_PORT |= (1 << MOTOR_RIGHT_IN3) | (1 << MOTOR_RIGHT_IN4);
         pwm = 0;
     }
     OCR1A = pwm;

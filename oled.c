@@ -159,8 +159,20 @@ static void i2c_recover(void) {
  * SSD1306 - CAI TIEN: kiem tra NACK o MOI buoc, stop + recover khi loi
  * ========================================================================= */
 static uint8_t g_i2c_nack = 0;  /* 1 = dang trong trang thai NACK */
+static uint32_t g_i2c_nack_time = 0; /* Thoi diem xay ra NACK */
+
+/* Tu dong thu recovery I2C sau 1 giay neu dang bi NACK */
+static void i2c_auto_recover(void) {
+    if (g_i2c_nack) {
+        if ((uint32_t)(SysTick_Millis() - g_i2c_nack_time) >= 1000U) {
+            i2c_recover();
+            g_i2c_nack = 0;
+        }
+    }
+}
 
 static void oled_cmd(uint8_t c) {
+    i2c_auto_recover();
     if (g_i2c_nack) return;     /* Neu dang loi, bo qua */
     i2c_start();
     if (!i2c_write(SSD1306_ADDR)) { i2c_stop(); g_i2c_nack = 1; return; }
@@ -170,6 +182,7 @@ static void oled_cmd(uint8_t c) {
 }
 
 static void oled_data_start(void) {
+    i2c_auto_recover();
     if (g_i2c_nack) return;     /* Neu dang loi, bo qua */
     i2c_start();
     if (!i2c_write(SSD1306_ADDR)) { i2c_stop(); g_i2c_nack = 1; return; }
@@ -181,10 +194,12 @@ static void oled_data_write(uint8_t d) {
     if (!i2c_write(d)) {
         i2c_stop();
         g_i2c_nack = 1;
+        g_i2c_nack_time = SysTick_Millis();
     }
 }
 
 static void oled_data_stop(void) {
+    i2c_auto_recover();
     if (!g_i2c_nack) {
         i2c_stop();
     }

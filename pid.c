@@ -37,23 +37,25 @@ int16_t PID_Compute(PID_t *p, int16_t error) {
     D = ((int32_t)p->kd_x100 * p->d_filt) / 100;
 
     out_no_i = P + D;
-    new_integral = CLAMP(p->integral + error,
-                         -PID_INTEGRAL_MAX, PID_INTEGRAL_MAX);
-    I = ((int32_t)p->ki_x100 * new_integral) / 100;
-    out = out_no_i + I;
 
-    if ((out > p->out_max && error > 0) ||
-        (out < p->out_min && error < 0)) {
+    /* Anti-windup: chi tich phan khi output chua bao hoa
+     * hoac error nguoc dau voi output (dang giam dan ve 0).
+     * Khi output bao hoa va error cung dau, giu nguyen integral. */
+    if ((out_no_i > p->out_max && error > 0) ||
+        (out_no_i < p->out_min && error < 0)) {
+        /* Output da bao hoa boi P+D, khong tich phan them */
         I = ((int32_t)p->ki_x100 * p->integral) / 100;
         out = out_no_i + I;
     } else {
+        /* Tich phan binh thuong, co clamp */
+        new_integral = CLAMP(p->integral + error,
+                             -PID_INTEGRAL_MAX, PID_INTEGRAL_MAX);
         p->integral = new_integral;
+        I = ((int32_t)p->ki_x100 * new_integral) / 100;
+        out = out_no_i + I;
     }
 
     out = CLAMP(out, (int32_t)p->out_min, (int32_t)p->out_max);
-
-    I = ((int32_t)p->ki_x100 * p->integral) / 100;
-    (void)I;
 
     p->last_error = error;
     return (int16_t)out;

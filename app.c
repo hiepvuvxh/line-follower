@@ -653,7 +653,22 @@ void App_Run(void) {
             lost++;
             PID_Reset(&pid);
             pos = Sensor_GetLastPosition();
-            if (pos < 0) {
+            /* Neu last_position = 0 (xe giua line truoc khi mat hoac chua thay line),
+             * quet trai phai de tim line thay vi chi quay 1 huong */
+            if (pos == 0) {
+                /* Dung parity cua lost de luan phien quet trai/phai */
+                if (lost & 1U) {
+                    Motor_Left(-(int16_t)g_spd_turn);
+                    Motor_Right((int16_t)g_spd_turn);
+                } else {
+                    Motor_Left((int16_t)g_spd_turn);
+                    Motor_Right(-(int16_t)g_spd_turn);
+                }
+                /* Sau 1/2 thoi gian lost, dao chieu quet */
+                if (lost > ((uint16_t)g_lost_time_x5ms / 2U)) {
+                    lost = 0; /* Reset de quet huong nguoc lai */
+                }
+            } else if (pos < 0) {
                 Motor_Left(-(int16_t)g_spd_turn);
                 Motor_Right((int16_t)g_spd_turn);
             } else {
@@ -697,12 +712,19 @@ void App_Run(void) {
             /* MODE_STRAIGHT: khong re, nhung da reset PID -> khong bi overshoot */
         }
 
-        /* Tinh PID va dieu khien dong co */
-        pos        = Sensor_GetPosition(cal, g_dark_line);
+        /* Tinh PID va dieu khien dong co
+         * Scale position xuong de tranh PID saturation som.
+         * Position [-1000..+1000] -> [-400..+400] */
+        pos = (int16_t)((int32_t)Sensor_GetPosition(cal, g_dark_line) * POSITION_SCALE_DOWN / 1000L);
         correction = PID_Compute(&pid, pos);
         abs_pos = (pos < 0) ? (int16_t)(-pos) : pos;
-        slow = (int16_t)((int32_t)abs_pos * (int16_t)g_corner_slow / 1000L);
-        slow = CLAMP(slow, 0, (int16_t)g_corner_slow);
+        /* Corner slow: chi giam toc khi abs_pos vuot qua CORNER_SLOW_ERR (da scale xuong 400) */
+        if (abs_pos > (int16_t)(CORNER_SLOW_ERR * POSITION_SCALE_DOWN / 1000L)) {
+            slow = (int16_t)((int32_t)abs_pos * (int16_t)g_corner_slow / 1000L);
+            slow = CLAMP(slow, 0, (int16_t)g_corner_slow);
+        } else {
+            slow = 0;
+        }
         base = (int16_t)g_spd_base - slow;
         if (base < (int16_t)g_dead_zone + 20) {
             base = (int16_t)g_dead_zone + 20;

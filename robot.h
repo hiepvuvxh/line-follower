@@ -200,6 +200,12 @@
  * ========================================================================= */
 #define PID_INTEGRAL_MAX  20000L
 
+/* Scale position input cho PID: position range [-1000..+1000] duoc thu nho
+ * xuong [-400..+400] de tranh saturation som.
+ * P_max = Kp*0.45 * 400 / 100 = 180 < 190 (PID output limit).
+ * Gia tri 40L = 40% cua 1000. */
+#define POSITION_SCALE_DOWN  400L
+
 typedef struct {
     uint32_t kp_x100;
     uint32_t ki_x100;

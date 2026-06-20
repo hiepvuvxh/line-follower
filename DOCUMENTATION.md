@@ -82,14 +82,14 @@ Firmware xe dò line sử dụng vi điều khiển **ATmega32 @ 16MHz**, điề
 | 3 | Module L298N | 1 | Cầu H điều khiển 2 động cơ DC |
 | 4 | Động cơ DC giảm tốc 1:48 | 2 | Điện áp 3-9V, khuyên dùng 6V |
 | 5 | Bánh xe (đường kính ~65mm) | 2 | Chu vi ~204mm |
-| 6 | Cảm biến hồng ngoại TCRT5000 (hoặc tương đương) | 5 | Dạng module hoặc rời |
+| 6 | Cảm biến hồng ngoại TCRT5000 (hoặc tương đương) | 5 | Dạng module  |
 | 7 | OLED SSD1306 128x64 I2C | 1 | Địa chỉ 0x3C (7-bit) |
 | 8 | Nút nhấn (tactile switch 4 chân) | 4 | UP, DOWN, SELECT, BACK |
 | 9 | LED (thường 3mm-5mm) | 2 | Power (xanh), Status (đỏ) |
 | 10 | Điện trở hạn dòng LED 220-470Ω | 2 | Mỗi LED 1 điện trở |
 | 11 | Tụ điện 100µF (lọc nguồn) | 2 | Một cho nguồn motor, một cho ATmega32 |
 | 12 | Tụ điện 100nF (decoupling) | Vài cái | Gần mỗi IC |
-| 13 | Nguồn pin / adapter | 1 | 7.4V-12V cho L298N, 5V cho ATmega32 |
+| 13 | Nguồn pin  | 1 | 7.4V cho L298N, 5V cho ATmega32 |
 
 ## 2.2. Sơ đồ chân kết nối chi tiết
 
